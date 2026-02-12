@@ -1,0 +1,266 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id              String    @id @default(cuid())
+  email           String    @unique
+  username        String    @unique
+  displayName     String
+  avatarUrl       String?
+  passwordHash    String?
+  emailVerified   Boolean   @default(false)
+  twoFactorSecret String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  workspaces      WorkspaceMember[]
+  canvasObjects   CanvasObject[]
+  sessionEvents   SessionEvent[]
+  comments        Comment[]
+  commentReactions CommentReaction[]
+  operations      Operation[]
+
+  @@index([email])
+  @@index([username])
+}
+
+model Workspace {
+  id          String   @id @default(cuid())
+  name        String
+  icon        String?
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  members WorkspaceMember[]
+  rooms   Room[]
+
+  @@index([name])
+}
+
+model WorkspaceMember {
+  id          String   @id @default(cuid())
+  workspaceId String
+  userId      String
+  role        Role     @default(MEMBER)
+  joinedAt    DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+  @@index([workspaceId])
+  @@index([userId])
+}
+
+enum Role {
+  OWNER
+  ADMIN
+  MEMBER
+  VIEWER
+}
+
+model Room {
+  id          String   @id @default(cuid())
+  workspaceId String
+  name        String
+  description String?
+  viewMode    ViewMode @default(SPLIT)
+  createdById String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace     Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  document      Document?
+  canvas        Canvas?
+  sessionEvents SessionEvent[]
+  comments      Comment[]
+  permissions   RoomPermission[]
+  shareLinks    ShareLink[]
+
+  @@index([workspaceId])
+  @@index([updatedAt])
+}
+
+enum ViewMode {
+  SPLIT
+  FOCUS_EDITOR
+  FOCUS_CANVAS
+  FULLSCREEN_EDITOR
+  FULLSCREEN_CANVAS
+}
+
+model Document {
+  id        String   @id @default(cuid())
+  roomId    String   @unique
+  content   String   @default("")
+  version   Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  room       Room              @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  operations Operation[]
+  versions   DocumentVersion[]
+
+  @@index([roomId])
+}
+
+model Operation {
+  id         String   @id @default(cuid())
+  documentId String
+  type       String // 'insert' | 'delete'
+  position   Int
+  text       String?
+  length     Int?
+  userId     String
+  version    Int
+  timestamp  DateTime @default(now())
+
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id])
+
+  @@index([documentId, version])
+  @@index([timestamp])
+}
+
+model DocumentVersion {
+  id          String   @id @default(cuid())
+  documentId  String
+  content     String
+  version     Int
+  createdById String
+  createdAt   DateTime @default(now())
+
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@index([documentId, version])
+  @@index([createdAt])
+}
+
+model Canvas {
+  id        String   @id @default(cuid())
+  roomId    String   @unique
+  width     Int      @default(5000)
+  height    Int      @default(5000)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  room    Room           @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  objects CanvasObject[]
+
+  @@index([roomId])
+}
+
+model CanvasObject {
+  id        String   @id @default(cuid())
+  canvasId  String
+  type      String
+  data      Json // Stores all object properties
+  zIndex    Int
+  userId    String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  canvas Canvas @relation(fields: [canvasId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id])
+
+  @@index([canvasId, zIndex])
+  @@index([userId])
+}
+
+model SessionEvent {
+  id        String   @id @default(cuid())
+  roomId    String
+  userId    String
+  type      String
+  data      Json
+  timestamp DateTime @default(now())
+
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([roomId, timestamp])
+  @@index([userId])
+}
+
+model Comment {
+  id         String   @id @default(cuid())
+  roomId     String
+  userId     String
+  content    String
+  resolved   Boolean  @default(false)
+  documentId String?
+  startPos   Int?
+  endPos     Int?
+  canvasId   String?
+  objectId   String?
+  x          Float?
+  y          Float?
+  parentId   String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  room      Room              @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user      User              @relation(fields: [userId], references: [id])
+  parent    Comment?          @relation("CommentReplies", fields: [parentId], references: [id])
+  replies   Comment[]         @relation("CommentReplies")
+  reactions CommentReaction[]
+
+  @@index([roomId, resolved])
+  @@index([userId])
+}
+
+model CommentReaction {
+  id        String   @id @default(cuid())
+  commentId String
+  userId    String
+  emoji     String
+  createdAt DateTime @default(now())
+
+  comment Comment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id])
+
+  @@unique([commentId, userId, emoji])
+  @@index([commentId])
+}
+
+model RoomPermission {
+  id         String     @id @default(cuid())
+  roomId     String
+  userId     String?
+  permission Permission
+  createdAt  DateTime   @default(now())
+
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, userId])
+  @@index([roomId])
+}
+
+enum Permission {
+  VIEW
+  COMMENT
+  EDIT
+  ADMIN
+}
+
+model ShareLink {
+  id          String      @id @default(cuid())
+  roomId      String
+  token       String      @unique
+  permission  Permission
+  expiresAt   DateTime?
+  createdById String
+  createdAt   DateTime    @default(now())
+
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@index([roomId])
+  @@index([token])
+}
